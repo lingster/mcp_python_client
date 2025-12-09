@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "linear": {
+      "url": "https://mcp.linear.app/sse",
+      "auth_type": "bearer",
+      "auth_token": "YOUR_LINEAR_API_KEY_HERE",
+      "timeout": 90,
+      "max_retries": 3,
+      "persist_session": true
+    }
+  }
+}

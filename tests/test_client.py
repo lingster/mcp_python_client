@@ -80,7 +80,7 @@ class TestMCPClient:
     
     def test_init_with_config(self, config_file):
         """Test initializing the client with a config file."""
-        client = MCPClient(config_path=config_file)
+        client = MCPClient(config_path=config_file, api_key="test-key")
         assert client.model == "anthropic/claude-3-7-sonnet-20241024"  # Default model
         assert isinstance(client.config, MCPConfig)
         assert "test-server" in client.config.mcp_servers
@@ -135,10 +135,125 @@ class TestMCPClient:
     async def test_cleanup(self, config_file):
         """Test client cleanup."""
         client = MCPClient(config_path=config_file, api_key="test-key")
-        
+
         # Mock the exit_stack
         client.exit_stack = AsyncMock()
         await client.cleanup()
-        
+
         # Check if aclose was called
         client.exit_stack.aclose.assert_called_once()
+
+
+class TestMCPClientWithHTTP:
+    """Test cases for MCPClient with HTTP transport."""
+
+    @pytest.mark.asyncio
+    async def test_connect_to_http_server(self, tmp_path):
+        """Test connecting to an HTTP MCP server."""
+        config_data = {
+            "mcpServers": {
+                "remote-server": {
+                    "url": "https://api.example.com/mcp",
+                    "auth_type": "bearer",
+                    "auth_token": "test-token"
+                }
+            }
+        }
+
+        config_path = tmp_path / "config.json"
+        with open(config_path, "w") as f:
+            json.dump(config_data, f)
+
+        # Mock the http_client
+        with patch("mcp_python_client.client.mcp_client.http_client") as mock_http:
+            # Create mock session
+            mock_session = AsyncMock()
+            mock_session.initialize = AsyncMock()
+
+            # Mock list_tools response
+            mock_tool = MagicMock()
+            mock_tool.name = "test-tool"
+            mock_tool.description = "A test tool"
+            mock_tool.inputSchema = {"type": "object"}
+
+            mock_response = MagicMock()
+            mock_response.tools = [mock_tool]
+            mock_session.list_tools.return_value = mock_response
+
+            # Setup async context manager
+            mock_context = AsyncMock()
+            mock_context.__aenter__.return_value = mock_session
+            mock_http.return_value = mock_context
+
+            # Create client and connect
+            client = MCPClient(config_path=str(config_path), api_key="test-key")
+            await client.connect_to_server("remote-server")
+
+            # Verify http_client was called with correct parameters
+            mock_http.assert_called_once()
+            call_kwargs = mock_http.call_args[1]
+            assert call_kwargs["url"] == "https://api.example.com/mcp"
+            assert call_kwargs["auth_type"] == "bearer"
+            assert call_kwargs["auth_token"] == "test-token"
+
+            # Verify session was initialized
+            mock_session.initialize.assert_called_once()
+            mock_session.list_tools.assert_called_once()
+
+            # Verify server was registered
+            assert "remote-server" in client.sessions
+            assert "remote-server" in client.server_tools
+
+    @pytest.mark.asyncio
+    async def test_mixed_http_and_stdio_servers(self, tmp_path, mock_stdio_client, mock_client_session):
+        """Test connecting to both HTTP and stdio servers."""
+        mock_session_class, mock_stdio_session = mock_client_session
+
+        config_data = {
+            "mcpServers": {
+                "remote-server": {
+                    "url": "https://api.example.com/mcp",
+                    "timeout": 90
+                },
+                "local-server": {
+                    "command": "npx",
+                    "args": ["-y", "@modelcontextprotocol/server-filesystem"]
+                }
+            }
+        }
+
+        config_path = tmp_path / "config.json"
+        with open(config_path, "w") as f:
+            json.dump(config_data, f)
+
+        # Mock HTTP client
+        with patch("mcp_python_client.client.mcp_client.http_client") as mock_http:
+            mock_http_session = AsyncMock()
+            mock_http_session.initialize = AsyncMock()
+
+            mock_tool = MagicMock()
+            mock_tool.name = "http-tool"
+            mock_tool.description = "HTTP tool"
+            mock_tool.inputSchema = {}
+
+            mock_response = MagicMock()
+            mock_response.tools = [mock_tool]
+            mock_http_session.list_tools.return_value = mock_response
+
+            mock_http_context = AsyncMock()
+            mock_http_context.__aenter__.return_value = mock_http_session
+            mock_http.return_value = mock_http_context
+
+            # Create client and connect to all servers
+            client = MCPClient(config_path=str(config_path), api_key="test-key")
+            await client.connect_to_all_servers()
+
+            # Verify both servers were connected
+            assert "remote-server" in client.sessions
+            assert "local-server" in client.sessions
+
+            # Verify HTTP client was used for remote-server
+            mock_http.assert_called_once()
+
+            # Verify stdio client was used for local-server
+            mock_stdio_client.assert_called_once()
