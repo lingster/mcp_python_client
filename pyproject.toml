@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mcp-python-client"
-version = "0.1.8"
+version = "0.2.0"
 description = "Python client for interacting with MCP servers and LLMs"
 authors = [
     {name = "Ling Li", email = "email@ling-li.com"},
@@ -30,6 +30,7 @@ classifiers = [
 ]
 dependencies = [
     "anyio>=4.8.0",
+    "httpx>=0.27.0",
     "litellm>=1.63.14",
     "loguru>=0.7.3",
     "mcp>=0.0.17",

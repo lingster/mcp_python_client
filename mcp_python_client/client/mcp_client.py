@@ -15,6 +15,7 @@ from mcp.types import Tool
 
 from ..config import MCPConfig
 from .utils import exponential_retry
+from .http_session import http_client
 from pprint import pformat
 
 # Configure the logger
@@ -143,9 +144,12 @@ class MCPClient:
     async def connect_to_server(self, server_name: str) -> None:
         """Connect to a specific MCP server.
 
+        Automatically detects whether to use HTTP/SSE or stdio transport based on
+        server configuration.
+
         Args:
             server_name: Name of the server to connect to.
-            
+
         Raises:
             ValueError: If the server configuration is invalid.
             ConnectionError: If the connection to the server fails.
@@ -156,17 +160,51 @@ class MCPClient:
             # Get server configuration
             server_config = self.config.get_server_config(server_name)
 
-            server_params = StdioServerParameters(
-                command=server_config.command,
-                args=server_config.args,
-                env=server_config.env
-            )
+            # Determine transport type based on configuration
+            is_http_server = bool(server_config.url)
 
-            stdio_transport = await self.exit_stack.enter_async_context(stdio_client(server_params))
-            stdio, write_stream = stdio_transport
+            if is_http_server:
+                # Use HTTP/SSE transport
+                logger.info(f"Using HTTP transport for {server_name}")
 
-            session = await self.exit_stack.enter_async_context(ClientSession(stdio, write_stream))
-            await session.initialize()
+                session = await self.exit_stack.enter_async_context(
+                    http_client(
+                        url=server_config.url,
+                        auth_type=server_config.auth_type,
+                        auth_token=server_config.auth_token,
+                        auth_header=server_config.auth_header,
+                        oauth_client_id=server_config.oauth_client_id,
+                        oauth_client_secret=server_config.oauth_client_secret,
+                        oauth_token_url=server_config.oauth_token_url,
+                        oauth_scope=server_config.oauth_scope,
+                        timeout=server_config.timeout,
+                        max_retries=server_config.max_retries,
+                        retry_delay=server_config.retry_delay,
+                        session_id=server_config.session_id,
+                        persist_session=server_config.persist_session,
+                    )
+                )
+
+                await session.initialize()
+            else:
+                # Use stdio transport
+                logger.info(f"Using stdio transport for {server_name}")
+
+                server_params = StdioServerParameters(
+                    command=server_config.command,
+                    args=server_config.args,
+                    env=server_config.env
+                )
+
+                stdio_transport = await self.exit_stack.enter_async_context(
+                    stdio_client(server_params)
+                )
+                stdio, write_stream = stdio_transport
+
+                session = await self.exit_stack.enter_async_context(
+                    ClientSession(stdio, write_stream)
+                )
+                await session.initialize()
 
             # Store session
             self.sessions[server_name] = session
@@ -451,7 +489,7 @@ class MCPClient:
                         # We need to run the async function in a synchronous context
                         tool_result = await self.call_tool(tool_name, tool_args_dict)
 
-                        result_text = f'```tool_request\n{tool_name}\n{tool_args_dict}\n```\n```tool_response\n{tool_result.get("text", "Tool executed successfully")}\n```\]'
+                        result_text = f'```tool_request\n{tool_name}\n{tool_args_dict}\n```\n```tool_response\n{tool_result.get("text", "Tool executed successfully")}\n```'
                         if tool_result.get("error"):
                             result_text = f"Error executing tool: {result_text}"
 

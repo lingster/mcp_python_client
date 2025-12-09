@@ -7,11 +7,53 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field
 
 class ServerConfig(BaseModel):
-    """Configuration for a single MCP server."""
-    
-    command: str
+    """Configuration for a single MCP server.
+
+    Supports both local stdio servers and remote HTTP/SSE servers.
+
+    For local servers, use command + args + env.
+    For remote servers, use url + auth settings.
+    """
+
+    # Local stdio server configuration
+    command: str = Field(default="")
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] | None = Field(default_factory=dict)
+
+    # Remote HTTP/SSE server configuration
+    url: Optional[str] = Field(default=None, description="URL for remote MCP server (HTTP/SSE)")
+
+    # Authentication configuration
+    auth_type: Optional[str] = Field(
+        default=None,
+        description="Authentication type: 'bearer', 'api_key', or 'oauth'"
+    )
+    auth_token: Optional[str] = Field(default=None, description="Bearer token or API key")
+    auth_header: Optional[str] = Field(
+        default=None,
+        description="Custom header name for API key (e.g., 'X-API-Key')"
+    )
+
+    # OAuth specific configuration
+    oauth_client_id: Optional[str] = Field(default=None)
+    oauth_client_secret: Optional[str] = Field(default=None)
+    oauth_token_url: Optional[str] = Field(default=None)
+    oauth_scope: Optional[str] = Field(default=None)
+
+    # Connection configuration
+    timeout: int = Field(default=60, description="Request timeout in seconds")
+    max_retries: int = Field(default=3, description="Maximum number of retry attempts")
+    retry_delay: float = Field(default=1.0, description="Base delay between retries in seconds")
+
+    # Session management
+    session_id: Optional[str] = Field(
+        default=None,
+        description="Override session ID (otherwise managed automatically)"
+    )
+    persist_session: bool = Field(
+        default=True,
+        description="Whether to persist session ID to disk"
+    )
 
 
 class MCPConfig(BaseModel):
